@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 import os
+from math import isfinite
 import requests
 from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderTimedOut, GeocoderServiceError
@@ -10,6 +11,9 @@ from street_data import get_street_info, search_streets_by_name
 
 app = Flask(__name__, static_folder="../frontend")
 CORS(app)
+
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+MAX_NEARBY_RADIUS_METERS = 2000
 
 # Initialize geocoder
 geolocator = Nominatim(user_agent="street-names-explorer")
@@ -110,27 +114,42 @@ def search_streets():
         app.logger.exception("Street service request failed")
         return jsonify({"error": "Unable to complete the request. Please try again."}), 500
 
+def nearby_coordinates(latitude_key, longitude_key, default_radius):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object.")
+    values = (data.get(latitude_key), data.get(longitude_key), data.get("radius", default_radius))
+    numbers = []
+    for value, (minimum, maximum) in zip(values, ((-90, 90), (-180, 180), (1, MAX_NEARBY_RADIUS_METERS))):
+        if isinstance(value, bool):
+            raise ValueError("Expected a number.")
+        number = float(value)
+        if not isfinite(number) or not minimum <= number <= maximum:
+            raise ValueError("Value outside the accepted range.")
+        numbers.append(number)
+    return numbers
+
+
 @app.route("/api/nearby-streets", methods=["POST"])
 def get_nearby_streets():
     """Get streets near a specific coordinate"""
     try:
-        data = request.get_json()
-        lat = float(data.get("latitude", 0))
-        lon = float(data.get("longitude", 0))
-        radius = float(data.get("radius", 1000))  # meters
-        
+        lat, lon, radius = nearby_coordinates("latitude", "longitude", 1000)
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"success": False, "error": "Valid coordinates and radius required"}), 400
+
+    try:
         # Use Overpass API to get nearby streets
-        overpass_url = "http://overpass-api.de/api/interpreter"
         overpass_query = f"""
         [out:json][timeout:25];
         (
           way["highway"]["name"]
-          (around:{radius},{lat},{lon});
+          (around:{radius:.2f},{lat:.8f},{lon:.8f});
         );
-        out geom;
+        out geom 20;
         """
         
-        response = requests.post(overpass_url, data=overpass_query, timeout=30)
+        response = requests.post(OVERPASS_URL, data=overpass_query, timeout=30, allow_redirects=False)
         
         if response.status_code == 200:
             data = response.json()
@@ -167,27 +186,23 @@ def get_nearby_streets():
 @app.route('/api/nearby-streets-enhanced', methods=['POST'])
 def get_nearby_streets_enhanced():
     """Get streets near a location with enhanced data"""
-    data = request.get_json()
-    lat = data.get('lat')
-    lng = data.get('lng')
-    radius = data.get('radius', 2000)  # 2km default radius
-    
-    if not lat or not lng:
-        return jsonify({'success': False, 'error': 'Latitude and longitude required'})
-    
+    try:
+        lat, lng, radius = nearby_coordinates("lat", "lng", MAX_NEARBY_RADIUS_METERS)
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"success": False, "error": "Valid coordinates and radius required"}), 400
+
     try:
         # Use Overpass API to get more comprehensive street data
-        overpass_url = "http://overpass-api.de/api/interpreter"
         overpass_query = f"""
         [out:json][timeout:30];
         (
           way["highway"~"^(primary|secondary|tertiary|residential|unclassified|trunk|trunk_link|primary_link|secondary_link|tertiary_link|living_street|service)$"]["name"]
-            (around:{radius},{lat},{lng});
+            (around:{radius:.2f},{lat:.8f},{lng:.8f});
         );
-        out geom;
+        out geom 100;
         """
         
-        response = requests.post(overpass_url, data=overpass_query, timeout=30)
+        response = requests.post(OVERPASS_URL, data=overpass_query, timeout=30, allow_redirects=False)
         
         if response.status_code == 200:
             data = response.json()
