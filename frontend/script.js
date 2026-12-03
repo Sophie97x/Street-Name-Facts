@@ -237,7 +237,7 @@ async function searchLocation() {
             // Add marker
             const marker = L.marker([data.location.latitude, data.location.longitude])
                 .addTo(map)
-                .bindPopup(`<strong>${data.location.name}</strong>`)
+                .bindPopup(streetTextElement('strong', data.location.name))
                 .openPopup();
             
             streetMarkers.push(marker);
@@ -291,11 +291,7 @@ function displaySearchResults(results) {
     resultsList.innerHTML = '';
     
     results.forEach(result => {
-        const li = document.createElement('li');
-        li.innerHTML = `
-            <div class="result-name">${result.name}</div>
-            <div class="result-summary">${result.summary}</div>
-        `;
+        const li = streetSearchResult(result);
         li.addEventListener('click', () => {
             getStreetInfo(result.name);
             streetNameSearchInput.value = result.name;
@@ -351,10 +347,10 @@ function displayStreetInfo(info) {
         info.facts.forEach(fact => {
             const factDiv = document.createElement('div');
             factDiv.className = 'fact-item';
-            factDiv.innerHTML = `
-                <div class="fact-year">${fact.year}</div>
-                <div class="fact-text">${fact.fact}</div>
-            `;
+            factDiv.append(
+                streetTextElement('div', fact.year, 'fact-year'),
+                streetTextElement('div', fact.fact, 'fact-text')
+            );
             streetFacts.appendChild(factDiv);
         });
         moreInfoBtn.style.display = 'block';
@@ -435,14 +431,12 @@ function displayNearbyStreets(streets) {
 
 // Show street popup
 function showStreetPopup(street, polyline) {
-    const popupContent = `
-        <div class="street-popup">
-            <h4>${street.name}</h4>
-            <p><strong>Type:</strong> ${street.type}</p>
-            <button onclick="getStreetInfo('${street.name}')">Learn More</button>
-        </div>
-    `;
-    
+    const popupContent = streetTextElement('div', undefined, 'street-popup');
+    const learnMore = streetTextElement('button', 'Learn More');
+    learnMore.type = 'button';
+    learnMore.addEventListener('click', () => getStreetInfo(street.name));
+    popupContent.append(streetTextElement('h4', street.name), streetTypeLine(street.type), learnMore);
+
     // Get center of polyline for popup
     const bounds = polyline.getBounds();
     const center = bounds.getCenter();

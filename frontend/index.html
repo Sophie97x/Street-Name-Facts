@@ -717,6 +717,7 @@
         </div>
     </div>
 
+    <script src="/frontend/street-view.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
     <script>
         // Global variables
@@ -882,7 +883,7 @@
                     
                     const marker = L.marker([data.location.latitude, data.location.longitude])
                         .addTo(map)
-                        .bindPopup(`<strong>${data.location.name}</strong>`)
+                        .bindPopup(streetTextElement('strong', data.location.name))
                         .openPopup();
                     
                     streetMarkers.push(marker);
@@ -934,11 +935,7 @@
             resultsList.innerHTML = '';
             
             results.forEach(result => {
-                const li = document.createElement('li');
-                li.innerHTML = `
-                    <div class="result-name">${result.name}</div>
-                    <div class="result-summary">${result.summary}</div>
-                `;
+                const li = streetSearchResult(result);
                 li.addEventListener('click', () => {
                     streetNameSearchInput.value = result.name;
                     searchResults.classList.remove('show');
@@ -1040,104 +1037,30 @@
                 return;
             }
             
+            let popup;
             try {
                 const popupLatLng = clickLatLng || polyline.getBounds().getCenter();
-                
-                // Show loading popup first
-                const loadingPopup = L.popup({
+                popup = L.popup({
                     maxWidth: 400,
                     closeButton: true,
                     autoClose: false,
                     closeOnClick: false
                 })
                     .setLatLng(popupLatLng)
-                    .setContent(`
-                        <div class="street-popup">
-                            <h4>🛣️ ${street.name}</h4>
-                            <div style="text-align: center; padding: 20px;">
-                                <div class="spinner" style="width: 30px; height: 30px; margin: 0 auto 10px auto;"></div>
-                                <p>Loading street information...</p>
-                            </div>
-                        </div>
-                    `)
+                    .setContent(streetLoadingPopup(street))
                     .openOn(map);
-                
-                // Get street information
-                console.log('Fetching street info for:', street.name, street.city, street.country);
                 const streetInfo = await getStreetInfoForPopup(street.name, street.city || '', street.country || '');
-                
-                // Create enhanced popup content
-                const popupContent = `
-                    <div class="street-popup">
-                        <h4>🛣️ ${street.name}</h4>
-                        <p><strong>Type:</strong> ${street.type.charAt(0).toUpperCase() + street.type.slice(1)}</p>
-                        
-                        <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; margin: 10px 0; border-left: 4px solid #667eea;">
-                            <h5 style="margin: 0 0 8px 0; color: #2c3e50;">📖 Why is it called "${street.name}"?</h5>
-                            <p style="margin: 0; line-height: 1.4; color: #555; font-size: 13px;">${streetInfo.origin}</p>
-                        </div>
-                        
-                        ${streetInfo.summary ? `
-                            <div style="background: #e3f2fd; padding: 10px; border-radius: 6px; margin: 10px 0;">
-                                <strong>💡 Quick Facts:</strong><br>
-                                <span style="font-size: 13px; color: #555;">${streetInfo.summary}</span>
-                            </div>
-                        ` : ''}
-                        
-                        ${streetInfo.facts && streetInfo.facts.length > 0 ? `
-                            <div style="margin-top: 10px;">
-                                <strong>📅 Historical Timeline:</strong>
-                                <div style="max-height: 150px; overflow-y: auto; margin-top: 5px;">
-                                    ${streetInfo.facts.map(fact => `
-                                        <div style="background: #fff3cd; padding: 8px; border-radius: 4px; margin: 5px 0; border-left: 3px solid #ffc107;">
-                                            <strong>${fact.year}:</strong> <span style="font-size: 12px;">${fact.fact}</span>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            </div>
-                        ` : ''}
-                        
-                        <div style="margin-top: 12px; text-align: center;">
-                            <button onclick="map.closePopup()" style="background: #6c757d; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer;">
-                                ✖️ Close
-                            </button>
-                        </div>
-                    </div>
-                `;
-                
-                // Update popup with full information
-                loadingPopup.setContent(popupContent);
-                
+                popup.setContent(streetDetailsPopup(street, streetInfo, () => map.closePopup(popup)));
             } catch (error) {
                 console.error('Error in street popup:', error);
-                
-                try {
-                    // Show error popup
-                    loadingPopup.setContent(`
-                        <div class="street-popup">
-                            <h4>🛣️ ${street.name || 'Unknown Street'}</h4>
-                            <p><strong>Type:</strong> ${(street.type || 'road').charAt(0).toUpperCase() + (street.type || 'road').slice(1)}</p>
-                            
-                            <div style="background: #f8d7da; padding: 12px; border-radius: 6px; margin: 10px 0; border-left: 4px solid #dc3545;">
-                                <p style="margin: 0; color: #721c24;">
-                                    ⚠️ Unable to find detailed information about this street name at the moment.
-                                </p>
-                            </div>
-                            
-                            <div style="margin-top: 12px; text-align: center;">
-                                <button onclick="map.closePopup()" style="background: #6c757d; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer;">
-                                    ✖️ Close
-                                </button>
-                            </div>
-                        </div>
-                    `);
-                } catch (popupError) {
-                    console.error('Error showing error popup:', popupError);
+                if (popup) {
+                    popup.setContent(streetDetailsPopup(street, null, () => map.closePopup(popup)));
+                } else {
                     showNotification("Error loading street information", "error");
                 }
             }
         }
-        
+
         // Get street information for popup display
         async function getStreetInfoForPopup(streetName, city = '', country = '') {
             try {
